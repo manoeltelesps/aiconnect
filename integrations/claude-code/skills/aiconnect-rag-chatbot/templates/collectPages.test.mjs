@@ -277,3 +277,30 @@ test('collectPages titles each page and leaves out the pages a site keeps out of
     { url: '/menu', title: 'Menu', text: '# Menu\n\nTea is 3 euros.' },
   ]);
 });
+
+// Collects /delivery and /returns from a site whose /returns answers `status`.
+function collectWithReturns(t, status) {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname === '/sitemap.xml') {
+      return new Response(['/delivery', '/returns'].map((path) => `<loc>https://shop.example${path}</loc>`).join(''));
+    }
+    return new Response('<main><h1>Delivery</h1></main>', { status: pathname === '/returns' ? status : 200 });
+  });
+  return collectPages({ sitemapUrl: 'http://localhost:4321/sitemap.xml', origin: 'http://localhost:4321' });
+}
+
+test('a page the site cannot serve now stops the build and is named', async (t) => {
+  for (const status of [429, 500, 503]) {
+    await assert.rejects(collectWithReturns(t, status), {
+      message: `The page answered ${status}: http://localhost:4321/returns`,
+    });
+  }
+});
+
+test('a page that is gone or not public is left out, and the build goes on', async (t) => {
+  for (const status of [401, 403, 404, 410]) {
+    const pages = await collectWithReturns(t, status);
+    assert.deepEqual(pages.map(({ url }) => url), ['/delivery'], String(status));
+  }
+});

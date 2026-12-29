@@ -257,7 +257,13 @@ export async function collectPages({ sitemapUrl, origin, exclude = [] }) {
     if (excluded.some((prefix) => readablePath(path).startsWith(prefix))) {
       continue;
     }
-    const response = await fetch(new URL(path, origin));
+    const address = new URL(path, origin);
+    const response = await fetch(address);
+    // The page exists but the site could not serve it now. Leaving it out would replace a good index with one that
+    // misses it, so the build stops. A page that is gone or not public, such as a 404 or a 401, is left out below.
+    if (response.status === 429 || response.status >= 500) {
+      throw new Error(`The page answered ${response.status}: ${address}`);
+    }
     const html = await response.text();
     const document = parse(html);
     if (!response.ok || isNoindex(document, response.headers)) {
